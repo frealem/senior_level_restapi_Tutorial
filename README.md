@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Shipments REST API (Next.js, TypeScript, Zod & Supabase)
 
-## Getting Started
+This is the Shipments REST API I built in Next.js App Router with TypeScript, Zod, and PostgreSQL on Supabase.
 
-First, run the development server:
+When teams rush CRUD endpoints, they usually leave validation to the frontend, let retries create duplicate records, and return vague `500` errors when constraints fail. This setup puts the real rules in PostgreSQL, validates inputs at the boundary with Zod, handles idempotent retries cleanly, and returns predictable HTTP status codes.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+---
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## What's Inside
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- `supabase/migrations/001_shipments.sql` — Table definition, status and weight checks, unique constraints, and a composite index for status filtering and pagination.
+- `lib/validations/shipment.ts` — Zod schemas for query params, creates, and updates, plus inferred TypeScript types (`export type ... = z.infer<typeof ...>`).
+- `app/api/shipments/route.ts` — Paginated `GET` list endpoint and idempotent `POST` creation endpoint (`201` on create, `200` on replay, `409` on duplicate `tracking_code` via Postgres `23505`).
+- `app/api/shipments/[id]/route.ts` — UUID-checked `PATCH` and `DELETE` handlers (`400` on invalid UUID, `404` when missing, `200` on success).
+- `scripts/verify-api.mjs` — Script to run the main checks against a local dev server.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## Setup
 
-To learn more about Next.js, take a look at the following resources:
+### 1. Environmental Variables
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<your-service-role-key>
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### 2. Database
 
-## Deploy on Vercel
+create table shipments (
+  id uuid default gen_random_uuid() primary key,
+  idempotency_key text unique,
+  tracking_code text not null unique,
+  destination text not null,
+  status text not null default 'PENDING' check (status in ('PENDING', 'DISPATCHED', 'IN_TRANSIT', 'DELIVERED')),
+  weight_kg numeric(10, 2) not null check (weight_kg > 0),
+  created_at timestamptz default now()
+);
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+create index idx_shipments_status_created on shipments (status, created_at desc);
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### 3. Install packages
+
+npm install
